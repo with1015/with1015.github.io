@@ -193,6 +193,30 @@ permalink: /invite/
     }
     .g-item img.loaded { opacity: 1; }
     .g-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    /* 한 번에 6장씩 보여 주고 양옆 버튼으로 넘김 */
+    .g-item[hidden], .g-nav[hidden] { display: none; }
+    .g-fill { aspect-ratio: 2 / 3; }
+    .gallery { transition: opacity .25s ease; }
+    .gallery.fading { opacity: 0; }
+    @media (prefers-reduced-motion: reduce) { .gallery { transition: none; } }
+    .gallery-box { position: relative; }
+    .g-nav {
+      position: absolute; top: 50%; transform: translateY(-50%);
+      width: 32px; height: 64px; border: 0; padding: 0; background: none; color: var(--accent); cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .g-nav svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+    .g-nav:active { opacity: .5; }
+    .g-nav:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .g-prev { left: -32px; }
+    .g-next { right: -32px; }
+    .gallery-page {
+      margin-top: 16px; color: var(--muted);
+      font-family: var(--serif-en); font-size: 15px; letter-spacing: .12em;
+      font-variant-numeric: lining-nums; font-feature-settings: "lnum" 1;
+    }
+    .gallery-page + .gallery-hint { margin-top: 6px; }
     .gallery-hint { margin-top: 18px; font-size: 12px; color: var(--muted); letter-spacing: .04em; }
 
     /* 갤러리 사진 크게 보기 */
@@ -272,6 +296,23 @@ permalink: /invite/
       font-size: 13px; letter-spacing: .04em; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 11;
     }
     .toast.show { opacity: 1; }
+
+    /* 배경음악 켜기/끄기 버튼 (본문 폭 오른쪽 위에 고정) */
+    .bgm-btn {
+      position: fixed; z-index: 11;
+      top: calc(env(safe-area-inset-top, 0px) + 12px);
+      right: max(12px, calc(50% - 215px + 12px));
+      width: 36px; height: 36px; border: 0; padding: 0; border-radius: 50%;
+      background: rgba(38,48,42,.4); color: #fff; cursor: pointer;
+      -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+      display: flex; align-items: center; justify-content: center;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .bgm-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+    .bgm-btn .bgm-off { stroke-width: 1.6; }
+    .bgm-btn.on .bgm-off { display: none; }
+    .bgm-btn:not(.on) .bgm-note { opacity: .55; }
+    .bgm-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
     /* 인트로 (획순 손글씨) */
     body.locked { overflow: hidden; }
@@ -363,6 +404,14 @@ permalink: /invite/
     </div>
   </div>
 
+  {%- comment %} 배경음악: assets/invite/bgm.enc 가 있을 때만 (_tools/encrypt-invite-images.js 가 생성) {% endcomment %}
+  {%- assign bgm = site.static_files | where: "path", "/assets/invite/bgm.enc" | first %}
+  {%- if bgm %}
+  <button type="button" class="bgm-btn" id="bgm" aria-label="배경음악 켜기" aria-pressed="false" data-enc="{{ bgm.path | relative_url }}">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><g class="bgm-note"><path d="M9 17.5V6l10-2v11.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></g><path class="bgm-off" d="M4 4l16 16"/></svg>
+  </button>
+  {%- endif %}
+
   <div class="wrap">
 
     <!-- 커버 -->
@@ -412,11 +461,16 @@ permalink: /invite/
       <div class="eyebrow">Gallery</div>
       {%- comment %} assets/invite/gallery-NN.enc 를 번호 순서대로 자동으로 나열 (_tools/encrypt-invite-images.js 가 생성) {% endcomment %}
       {%- assign gallery = site.static_files | where_exp: "f", "f.path contains '/assets/invite/gallery-'" | where: "extname", ".enc" | sort: "path" %}
+      <div class="gallery-box">
       <div class="gallery" id="gallery">
         {%- for f in gallery %}
         <button type="button" class="g-item" aria-label="사진 {{ forloop.index }} 크게 보기"><img alt="정현준과 이수진의 웨딩 사진 {{ forloop.index }}" data-enc="{{ f.path | relative_url }}"></button>
         {%- endfor %}
       </div>
+      <button type="button" class="g-nav g-prev" aria-label="이전 사진들" hidden><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button>
+      <button type="button" class="g-nav g-next" aria-label="다음 사진들" hidden><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button>
+      </div>
+      <p class="gallery-page" id="gallery-page" aria-live="polite" hidden></p>
       <p class="gallery-hint">사진을 누르면 크게 볼 수 있습니다</p>
     </section>
 
@@ -623,7 +677,103 @@ permalink: /invite/
     // 커버 메인 사진도 같은 방식으로 복호화 (인트로가 도는 동안 미리 준비)
     loadEncryptedImage(document.getElementById('cover-img')).catch(function () {});
 
-    // 갤러리: 암호화된 사진을 화면에 가까워질 때 복호화해 채우고, 누르면 크게 보기
+    // 배경음악: 암호화된 bgm.enc 를 복호화해서 반복 재생
+    //  - 브라우저는 사용자가 화면을 한 번 누르기 전에는 소리를 낼 수 없어서, 첫 터치/클릭 때 시작
+    //  - 음량은 파일을 만들 때 이미 낮춰 둠 (아이폰은 페이지에서 음량 조절 불가). 시작할 때만 서서히 커짐
+    //  - 오른쪽 위 버튼으로 켜고 끌 수 있고, 다른 탭/앱으로 가면 멈췄다가 돌아오면 이어서 재생
+    (function bgm() {
+      var btn = document.getElementById('bgm');
+      if (!btn || !window.Audio) return;
+      var audio = new Audio();
+      audio.loop = true;
+      audio.preload = 'auto';
+      var ready = false;      // 실제 음악이 복호화되어 audio 에 들어갔는지
+      var wanted = true;      // 사용자가 음악을 켜 둔 상태인지
+      var unlocked = false;   // 첫 터치 때 audio 를 한 번 재생해 두었는지 (아이폰 자동재생 제한 풀기)
+      var faded = false, away = false;
+
+      function sync() {
+        var on = ready && !audio.paused;
+        btn.classList.toggle('on', on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        btn.setAttribute('aria-label', on ? '배경음악 끄기' : '배경음악 켜기');
+      }
+      function fadeIn() {
+        if (faded) return;
+        faded = true;
+        var v = 0;
+        try { audio.volume = 0; } catch (e) { return; }
+        var t = setInterval(function () {
+          v = Math.min(1, v + 0.04);
+          try { audio.volume = v; } catch (e) { v = 1; }
+          if (v >= 1) clearInterval(t);
+        }, 100);
+      }
+      function tryPlay() {
+        if (!ready || !wanted) return;
+        var p = audio.play();
+        if (p && p.catch) p.catch(function () {});   // 아직 못 틀면 다음 터치 때 다시
+      }
+      // 음악이 준비되기 전에 터치가 오면, 소리 없는 짧은 WAV를 틀어 이 audio 의 재생 제한만 풀어 둠
+      function silentUrl() {
+        var n = 800, b = new DataView(new ArrayBuffer(44 + n));
+        function str(o, s) { for (var i = 0; i < s.length; i++) b.setUint8(o + i, s.charCodeAt(i)); }
+        str(0, 'RIFF'); b.setUint32(4, 36 + n, true); str(8, 'WAVEfmt ');
+        b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+        b.setUint32(24, 8000, true); b.setUint32(28, 8000, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true);
+        str(36, 'data'); b.setUint32(40, n, true);
+        for (var i = 0; i < n; i++) b.setUint8(44 + i, 128);
+        return URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }));
+      }
+      function unlock() {
+        if (unlocked || ready) return;
+        unlocked = true;
+        audio.src = silentUrl();
+        var p = audio.play();
+        if (p && p.catch) p.catch(function () { unlocked = false; });
+      }
+      function onGesture(e) {
+        if (!wanted || btn.contains(e.target)) return;
+        if (!ready) unlock();
+        else if (audio.paused) tryPlay();
+      }
+      var GESTURES = ['click', 'touchend', 'keydown'];
+      GESTURES.forEach(function (ev) { document.addEventListener(ev, onGesture, true); });
+
+      audio.addEventListener('playing', function () {
+        if (!ready) return;
+        fadeIn();
+        GESTURES.forEach(function (ev) { document.removeEventListener(ev, onGesture, true); });
+        sync();
+      });
+      audio.addEventListener('pause', sync);
+
+      btn.addEventListener('click', function () {
+        if (ready && !audio.paused) { wanted = false; audio.pause(); }
+        else { wanted = true; if (ready) tryPlay(); else unlock(); }
+      });
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) {
+          if (ready && !audio.paused) { away = true; audio.pause(); }
+        } else if (away) {
+          away = false;
+          tryPlay();
+        }
+      });
+
+      // 인트로 사진이 먼저 뜨도록 조금 뒤에 받기 시작
+      setTimeout(function () {
+        fetchDecrypted(btn.dataset.enc).then(function (plain) {
+          audio.pause();
+          audio.src = URL.createObjectURL(new Blob([plain], { type: 'audio/mp4' }));
+          ready = true;
+          tryPlay();
+        }).catch(function () { btn.hidden = true; });
+      }, 1200);
+    })();
+
+    // 갤러리: 한 번에 6장씩 보여 주고 양옆 버튼(또는 좌우로 밀기)으로 넘김.
+    // 암호화된 사진은 화면에 가까워질 때 지금 쪽과 다음 쪽만 복호화해 채우고, 누르면 크게 보기
     (function gallery() {
       var items = Array.prototype.slice.call(document.querySelectorAll('#gallery .g-item'));
       if (!items.length) return;
@@ -636,14 +786,71 @@ permalink: /invite/
         }
         return loads[i];
       }
-      function loadAll() { items.forEach(function (_, i) { load(i).catch(function () {}); }); }
+      var PER = 6;
+      var grid = document.getElementById('gallery');
+      var pageLabel = document.getElementById('gallery-page');
+      var navs = document.querySelectorAll('.gallery-box .g-nav');
+      var pages = Math.ceil(items.length / PER), page = 0, target = 0, fadeTimer = null, near = false;
+      function loadPage(p) {
+        p = (p + pages) % pages;
+        for (var i = p * PER; i < Math.min(items.length, (p + 1) * PER); i++) load(i).catch(function () {});
+      }
+      function showPage(p) {
+        page = target = (p + pages) % pages;
+        var shown = 0;
+        items.forEach(function (b, i) {
+          b.hidden = Math.floor(i / PER) !== page;
+          if (!b.hidden) shown++;
+        });
+        // 마지막 쪽에 사진이 모자라도 높이가 변하지 않게 빈 칸으로 채움
+        Array.prototype.forEach.call(grid.querySelectorAll('.g-fill'), function (f) { grid.removeChild(f); });
+        for (var k = shown; pages > 1 && k < PER; k++) {
+          var fill = document.createElement('div');
+          fill.className = 'g-fill';
+          grid.appendChild(fill);
+        }
+        pageLabel.textContent = (page + 1) + ' / ' + pages;
+        if (near) { loadPage(page); loadPage(page + 1); }
+      }
+      // 쪽을 넘길 때: 지금 사진들이 서서히 사라진 뒤 다음 사진들이 서서히 나타남
+      var noMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      function turnPage(d) {
+        target = (target + d + pages) % pages;
+        if (noMotion) { showPage(target); return; }
+        if (near) loadPage(target);  // 사라지는 동안 미리 복호화
+        if (fadeTimer) return;       // 이미 사라지는 중이면 도착할 쪽만 바꿈
+        grid.classList.add('fading');
+        fadeTimer = setTimeout(function () {
+          fadeTimer = null;
+          showPage(target);
+          grid.classList.remove('fading');
+        }, 250);
+      }
+      if (pages > 1) {
+        pageLabel.hidden = false;
+        Array.prototype.forEach.call(navs, function (n) { n.hidden = false; });
+        navs[0].addEventListener('click', function () { turnPage(-1); });
+        navs[1].addEventListener('click', function () { turnPage(1); });
+        var gx = 0, gy = 0, gTrack = false;
+        grid.addEventListener('touchstart', function (e) {
+          gTrack = e.touches.length === 1;
+          if (gTrack) { gx = e.touches[0].clientX; gy = e.touches[0].clientY; }
+        }, { passive: true });
+        grid.addEventListener('touchend', function (e) {
+          if (!gTrack) return;
+          gTrack = false;
+          var dx = e.changedTouches[0].clientX - gx, dy = e.changedTouches[0].clientY - gy;
+          if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) turnPage(dx < 0 ? 1 : -1);
+        }, { passive: true });
+      }
+      showPage(0);
       if ('IntersectionObserver' in window) {
         var io = new IntersectionObserver(function (entries) {
-          if (entries.some(function (e) { return e.isIntersecting; })) { io.disconnect(); loadAll(); }
+          if (entries.some(function (e) { return e.isIntersecting; })) { io.disconnect(); near = true; showPage(page); }
         }, { rootMargin: '150% 0px' });
-        io.observe(document.getElementById('gallery'));
+        io.observe(grid);
       } else {
-        loadAll();
+        near = true; showPage(page);
       }
 
       var viewer = document.getElementById('viewer');
@@ -676,6 +883,8 @@ permalink: /invite/
         viewer.classList.remove('open');
         viewer.setAttribute('aria-hidden', 'true');
         document.body.classList.remove('locked');
+        // 크게 보기에서 넘겨 본 사진이 있는 쪽으로 갤러리도 맞춤
+        if (cur >= 0) { showPage(Math.floor(cur / PER)); opener = items[cur]; }
         cur = -1;
         if (opener) opener.focus({ preventScroll: true });
       }

@@ -14,6 +14,10 @@
 //     node _tools/encrypt-invite-images.js accounts.json     # 계좌 정보만 다시 암호화
 //   형식: { "groom": [{ "bank": "○○은행", "number": "000-0000-0000", "name": "홍길동" }], "bride": [ … ] }
 //   (한쪽에 여러 계좌를 넣을 수 있고, accounts.json 은 .gitignore 에 들어 있어 git에 올라가지 않습니다)
+// - 배경음악: assets/invite/bgm.mp3 (또는 .m4a/.wav/.aac)가 있으면 음량을 낮추고(BGM_GAIN)
+//   웹용 AAC(96kbps)로 다시 인코딩한 뒤 같은 방식으로 bgm.enc 를 만듭니다.
+//     node _tools/encrypt-invite-images.js bgm.mp3           # 배경음악만 다시 암호화
+//   (아이폰은 웹 페이지에서 음량을 조절할 수 없어서, 은은하게 들리도록 파일 자체의 음량을 낮춥니다)
 // - 원본 사진은 .gitignore에 들어 있어 git에는 .enc 파일만 올라갑니다.
 // - 키는 청첩장 주소("with1015.github.io/invite/")의 SHA-256 값입니다.
 //   페이지도 자기 주소로 같은 키를 만들어 사진을 풉니다. (따로 보관할 키 파일 없음)
@@ -33,6 +37,8 @@ const ROOT = path.resolve(__dirname, '..');
 const DIR = path.join(ROOT, 'assets', 'invite');
 const SITE_KEY_SOURCE = 'with1015.github.io/invite/';
 const MAX_EDGE = 1800;
+const BGM_GAIN = 0.3;        // 배경음악 음량 (원곡 대비, 0~1)
+const BGM_BITRATE = 96000;   // 배경음악 AAC 비트레이트 (bps)
 
 const key = crypto.createHash('sha256').update(SITE_KEY_SOURCE, 'utf8').digest();
 
@@ -65,7 +71,10 @@ const selected = jobs.filter(j => !only.length || only.includes(j.src.normalize(
 // 계좌 정보: assets/invite/accounts.json (git에 올리지 않음) → accounts.enc
 const ACCOUNTS = 'accounts.json';
 const doAccounts = fs.existsSync(path.join(DIR, ACCOUNTS)) && (!only.length || only.includes(ACCOUNTS));
-if (!selected.length && !doAccounts) console.log('assets/invite/ 에 암호화할 파일이 없습니다.');
+// 배경음악: assets/invite/bgm.(mp3|m4a|wav|aac) (git에 올리지 않음) → bgm.enc
+const BGM = fs.readdirSync(DIR).find(f => /^bgm\.(mp3|m4a|wav|aac)$/i.test(f));
+const doBgm = !!BGM && (!only.length || only.includes(BGM));
+if (!selected.length && !doAccounts && !doBgm) console.log('assets/invite/ 에 암호화할 파일이 없습니다.');
 
 function encryptTo(plain, destName) {
   const iv = crypto.randomBytes(12);
@@ -94,6 +103,29 @@ for (const { src: f, dest: destName } of selected) {
 
   const size = encryptTo(plain, destName);
   console.log(`${f} → ${destName} (${(size / 1024).toFixed(0)} KB)`);
+}
+
+if (doBgm) {
+  // macOS 기본 도구 afconvert 로 WAV(16비트)로 푼 뒤 음량을 낮추고 AAC(.m4a)로 다시 인코딩
+  const wav = path.join(os.tmpdir(), 'invite-' + process.pid + '-bgm.wav');
+  const m4a = path.join(os.tmpdir(), 'invite-' + process.pid + '-bgm.m4a');
+  execFileSync('afconvert', ['-f', 'WAVE', '-d', 'LEI16', path.join(DIR, BGM), wav], { stdio: 'ignore' });
+  const pcm = fs.readFileSync(wav);
+  let pos = 12, start = -1, end = -1;   // RIFF 청크를 훑어 'data' 위치를 찾음
+  while (pos + 8 <= pcm.length) {
+    const id = pcm.toString('latin1', pos, pos + 4), len = pcm.readUInt32LE(pos + 4);
+    if (id === 'data') { start = pos + 8; end = Math.min(pcm.length, start + len); break; }
+    pos += 8 + len + (len & 1);
+  }
+  if (start < 0) { console.error(`${BGM}: 오디오 데이터를 읽지 못했습니다`); process.exit(1); }
+  for (let i = start; i + 1 < end; i += 2) pcm.writeInt16LE(Math.round(pcm.readInt16LE(i) * BGM_GAIN), i);
+  fs.writeFileSync(wav, pcm);
+  execFileSync('afconvert', ['-f', 'm4af', '-d', 'aac', '-b', String(BGM_BITRATE), wav, m4a], { stdio: 'ignore' });
+  fs.unlinkSync(wav);
+  const plain = fs.readFileSync(m4a);
+  fs.unlinkSync(m4a);
+  const size = encryptTo(plain, 'bgm.enc');
+  console.log(`${BGM} → bgm.enc (${(size / 1024).toFixed(0)} KB, 음량 ${Math.round(BGM_GAIN * 100)}%)`);
 }
 
 if (doAccounts) {
